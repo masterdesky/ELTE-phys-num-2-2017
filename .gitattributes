@@ -1,0 +1,2 @@
+"Task 1/matrix.txt" filter=lfs diff=lfs merge=lfs -text
+"Task 1/vector.txt" filter=lfs diff=lfs merge=lfs -text
