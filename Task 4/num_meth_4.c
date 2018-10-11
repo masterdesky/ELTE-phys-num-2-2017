@@ -17,11 +17,10 @@ DataStruct OrbitalValues;
 
 // Global control parameters
 // 1. Length of Euler step
-// 2. 
+// 2. Number of total steps
 const char FILE_NAME[] = "Results.txt";
-double LengthOfSteps = 1;
-int NumberOfSteps = 24192000;
-
+double LengthOfSteps = 10;
+int NumberOfSteps = 1000000;
 
 // Function prototypes
 DataStruct AllocateMemoryForDataVectors();
@@ -31,13 +30,13 @@ double Differenciate();
 void EulerStep();
 double EnergyOfMoon();
 
-//============== INITIALIZING ===============
 
+// Allocating memory
 DataStruct AllocateMemoryForDataVectors(int NumberOfVariables)
 {
     OrbitalValues.DataVector = (double*)calloc(NumberOfVariables, sizeof(double));
 
-    //Checking for memory
+    // Checking if memory callocation was successfull
     if(OrbitalValues.DataVector == NULL)
     {
         printf("Allocation error. Program exits.\n");
@@ -47,23 +46,24 @@ DataStruct AllocateMemoryForDataVectors(int NumberOfVariables)
     return OrbitalValues;
 }
 
-//============== INITIALIZING ===============
 
+// Fill a DataStruct with the initial values of orbit parameters, and constants
 DataStruct ConstantValues(DataStruct GivenData)
 {
-    //Most accurate data i've found on NASA's website
-	GivenData.DataVector[0] = 5.9724e24; //Weight of Earth (kg)
-	GivenData.DataVector[1] = 7.342e22; //Weight of Moon (kg)
-	GivenData.DataVector[2] = 4.055e8; //Apoapsis (m)
-	GivenData.DataVector[3] = 9.64e2; //Min. orbital velocity (m*s^-1)
-	GivenData.DataVector[4] = 3.633e8; //Periapsis (m)
-	GivenData.DataVector[5] = 1.076e3; //Max. orbital velocity (m*s^-1)
-	GivenData.DataVector[6] = 6.6712819e-11; //Gravitational constant (m^3*kg^-1*s^-2) from http://jlmlasheras.com/en/universal-gravitational-constant-exact-value.html
+    // Most accurate data i've found
+	GivenData.DataVector[0] = 5.9724e24;        // Mass of Earth (kg)
+	GivenData.DataVector[1] = 7.342e22;         // Mass of Moon (kg)
+	GivenData.DataVector[2] = 4.055e8;          // Apoapsis (m)
+	GivenData.DataVector[3] = 9.64e2;           // Min. orbital velocity (m*s^-1)
+	GivenData.DataVector[4] = 3.633e8;          // Periapsis (m)
+	GivenData.DataVector[5] = 1.076e3;          // Max. orbital velocity (m*s^-1)
+	GivenData.DataVector[6] = 6.6712819e-11;    // Gravitational constant (m^3*kg^-1*s^-2) from http://jlmlasheras.com/en/universal-gravitational-constant-exact-value.html
 
 	GivenData.RowsOfDataVector = 7;
 
 	return GivenData;
 }
+
 
 // We follow the motion with the ProcessedData.DataVector array
 // Data starting at t = 0, when the Moon is the periaspsis
@@ -92,67 +92,74 @@ DataStruct InitialVariables(DataStruct ProcessedData, DataStruct GivenData)
 	return ProcessedData;
 }
 
-//============== EULERING ===============
 
-double Differenciate(DataStruct GivenData, DataStruct ProcessedData, int i)
+// According to Kepler's laws and Newton mechanics, the following equations would
+// describe the motion of Moon around the Earth:
+// 1. (d^2)x / (dt^2) = -G*M*x / r^3
+// and
+// 2. (d^2)y / (dt^2) = -G*M*y / r^3
+double Differenciate(DataStruct GivenData, DataStruct ProcessedData, register unsigned int i)
 {
-    /* According to Kepler's laws and Newton mechanics, the following equation would
-       describe the motion of Moon around the Earth: (d^2)x / (dt^2) = -G*M*x / r^3 and (d^2)y / (dt^2) = -G*M*y / r^3 */
-
-    //r is the distance of the Moon from Earth. It's sqrt(x^2+y^2) in Cartesian coordinates.
+    // In the equations above, 'r' is the distance of the Moon's and Earth's center of mass
+    // It could be easily calculated in Cartesian coordinates as follows:
+    // r = sqrt(x^2+y^2)
     double distance = sqrt(pow(ProcessedData.DataVector[0], 2) + pow(ProcessedData.DataVector[1], 2));
-    double dy; //THIS WILL BE THE DERIVATED OBJECT
+    
+    // THIS WILL BE THE DERIVATED OBJECT
+    double dCoorOrVel;
 
-    //Changes the coordinates
-    if(i < 2)
+    // Updating the coordinates
+    // Index for coordinates: (i == 0 || i == 1)
+    if(i == 0 || i == 1)
     {
-        dy = ProcessedData.DataVector[i+2];
+        dCoorOrVel = ProcessedData.DataVector[i+2];
     }
 
-    //Changes the velocities
-    if(i >= 2)
+    // Updating the velocities
+    // Index for velocities: (i == 2 || i == 3)
+    if(i == 2 || i == 3)
     {
-        dy = -GivenData.DataVector[6] * GivenData.DataVector[0] * ProcessedData.DataVector[i-2] / pow(distance, 3);
+        dCoorOrVel = -GivenData.DataVector[6] * GivenData.DataVector[0] * ProcessedData.DataVector[i-2] / pow(distance, 3);
     }
 
-    return dy;
+    return dCoorOrVel;
 }
+
 
 void EulerStep(DataStruct GivenData, DataStruct ProcessedData, FILE* OutputFile)
 {
-    //Running indexes for loops
-    register int i;
-    register int j;
-
-    //Time
+    // Measuring time
     double Time = 0;
 
-    //ProcessedData.RowsOfDataVector have 4 values, therefore yn will have 4 elements
+    // ProcessedData.RowsOfDataVector have 4 values, therefore yn will have 4 elements
     double yn[4];
 
-    //Step with the independent variable
-    for(j = 0; j <= NumberOfSteps; j++)
+    fprintf(OutputFile, "\'x\'-coordinates\t\'y\'-coordinates\tVelocity_x\tVelocity_y\tKinetic E\tTime");
+
+    // Step with the independent variable
+    for(register unsigned int j = 0; j <= NumberOfSteps; j++)
     {
         //Fprintf results into the output file for fitting
         fprintf(OutputFile, "%g m\t%g m\t%f m/s\t%f m/s\t%g J\t", ProcessedData.DataVector[0], ProcessedData.DataVector[1], ProcessedData.DataVector[2], ProcessedData.DataVector[3], EnergyOfMoon(ProcessedData, GivenData));
         fprintf(OutputFile, "%g s\n", Time);
         Time += LengthOfSteps;
 
-        //Step with the dependent variable
-        //Euler step (stolen from the the website of fiznum)
-        for(i = 0; i < ProcessedData.RowsOfDataVector; i++)
+        // Euler step
+        for(register unsigned int i = 0; i < ProcessedData.RowsOfDataVector; i++)
         {
             yn[i] = ProcessedData.DataVector[i] + LengthOfSteps * Differenciate(GivenData, ProcessedData, i);
         }
 
-        //This updates the ProcessedData.DataVector with the actual orbital parameters
-        for(i = 0; i < ProcessedData.RowsOfDataVector; i++)
+        // This updates the ProcessedData.DataVector with the actual orbital parameters
+        for(register unsigned int i = 0; i < ProcessedData.RowsOfDataVector; i++)
         {
             ProcessedData.DataVector[i] = yn[i];
         }
     }
 }
 
+
+// Calculate kinetic energy of the Moon on orbit
 double EnergyOfMoon(DataStruct ProcessedData, DataStruct GivenData)
 {
     double Energy;
@@ -163,32 +170,32 @@ double EnergyOfMoon(DataStruct ProcessedData, DataStruct GivenData)
     return Energy;
 }
 
+
 int main()
 {
-    //Variables
-    FILE* OutputFile;   //File
+    // Output file to containt orbital data
+    FILE* OutputFile;
+    OutputFile = fopen(FILE_NAME, "w+");
 
-    //Declarations
+    // Used structs
     DataStruct GivenData;
     DataStruct ProcessedData;
 
-    //Allocating
+    // Allocating memory
     GivenData = AllocateMemoryForDataVectors(7);
     ProcessedData = AllocateMemoryForDataVectors(4);
 
+    // Fill structs with required data
     GivenData = ConstantValues(GivenData);
     ProcessedData = InitialVariables(ProcessedData, GivenData);
 
-    //OutputFile
-    OutputFile = fopen(FILE_NAME, "w+");
-
-    //Derivate and Euler
+    // Derivate and Euler
     EulerStep(GivenData, ProcessedData, OutputFile);
 
-    //Close file
+    // Close file
     fclose(OutputFile);
 
-    //Free memory
+    // Free memory
     free(GivenData.DataVector);
     free(ProcessedData.DataVector);
 
